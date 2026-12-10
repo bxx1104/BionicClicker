@@ -1,0 +1,283 @@
+package com.liuxi.bionicclicker
+
+import android.app.Application
+import android.content.ComponentName
+import android.content.Intent
+import android.os.Looper
+import android.provider.Settings
+import androidx.test.core.app.ApplicationProvider
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ServiceController
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSettings
+import java.time.Duration
+
+/** 记录手势调用与时间戳的假无障碍服务（不触碰真实框架）。 */
+private class RecordingClicker : ClickerAccessibilityService() {
+    val clicks = mutableListOf<Triple<Float, Float, Long>>()
+    val times = mutableListOf<Long>()
+    override fun performClick(x: Float, y: Float, durationMs: Long, callback: ((Boolean) -> Unit)?) {
+        clicks.add(Triple(x, y, durationMs))
+        times.add(android.os.SystemClock.elapsedRealtime())
+        callback?.invoke(true)
+    }
+}
+
+/**
+ * 在 JVM 上真实启动 FloatingService：走 onStartCommand → 悬浮层 inflate →
+ * 控制条按钮 → 协程点击循环，用 ShadowLooper 推进时间验证行为。
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class FloatingServiceTest {
+
+    private lateinit var app: Application
+    private lateinit var rec: RecordingClicker
+
+    @Before
+    fun setUp() {
+        app = ApplicationProvider.getApplicationContext()
+        FloatingService.active = false
+        ShadowSettings.setCanDrawOverlays(true)
+        Settings.Secure.putString(
+            app.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            ComponentName(app, ClickerAccessibilityService::class.java).flattenToString()
+        )
+        rec = RecordingClicker()
+        ClickerAccessibilityService.instance = rec
+        Prefs.setInt(app, "countdown", 0)
+        Prefs.setInt(app, "speedPct", 100)
+        Prefs.setInt(app, "jitterRange", 20)
+        Prefs.setInt(app, "intervalScheme", 0)
+    }
+
+    @After
+    fun tearDown() {
+        ClickerAccessibilityService.instance = null
+        FloatingService.active = false
+    }
+
+    private fun idle(seconds: Long) {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(seconds))
+    }
+
+    private fun launch(): Pair<FloatingService, ServiceController<FloatingService>> {
+        val intent = Intent(app, FloatingService::class.java).setAction(FloatingService.ACTION_START)
+        val c = Robolectric.buildService(FloatingService::class.java, intent)
+        val s = c.create().get()
+        c.startCommand(0, 1)
+        return Pair(s, c)
+    }
+
+    private fun play(s: FloatingService) = s.debugBarClick(R.id.btnPlayPause)
+
+    @Test
+    fun startOnlyShowsOverlayAndDoesNotAutoClick() {
+        Prefs.savePoints(app, listOf(ClickPoint(400, 800)))
+        Prefs.setInt(app, "mode", 1)
+        val (s, _) = launch()
+        idle(3)
+        assertEquals(0, rec.clicks.size)
+        assertEquals(false, s.debugState().first)
+        assertEquals(1, s.debugTargetCount())
+        play(s)
+        idle(3)
+        assertTrue(rec.clicks.size > 0)
+        s.debugBarClick(R.id.btnClose)
+    }
+
+    @Test
+    fun bionicEndByClicksAndJitterRange() {
+        Prefs.savePoints(app, listOf(ClickPoint(400, 800)))
+        Prefs.setInt(app, "mode", 1)
+        Prefs.setInt(app, "endMode", 1)
+        Prefs.setInt(app, "endCount", 6)
+        val (s, _) = launch()
+        play(s)
+        idle(10)
+        assertEquals(6, rec.clicks.size)
+        rec.clicks.forEach { (x, y, press) ->
+            assertTrue(x >= 380f && x <= 420f)
+            assertTrue(y >= 780f && y <= 820f)
+            assertEquals(100L, press)
+        }
+        assertEquals(false, s.debugState().first)
+    }
+
+    @Test
+    fun multiPointRotationAndRoundsEnd() {
+        Prefs.savePoints(app, listOf(ClickPoint(200, 300), ClickPoint(600, 900)))
+        Prefs.setInt(app, "mode", 1)
+        Prefs.setInt(app, "endMode", 2)
+        Prefs.setInt(app, "endCount", 2)
+        val (s, _) = launch()
+        play(s)
+        idle(10)
+        assertEquals(4, rec.clicks.size)
+        assertTrue(rec.clicks[0].first in 180f..220f)
+        assertTrue(rec.clicks[1].first in 580f..620f)
+        assertTrue(rec.clicks[2].first in 180f..220f)
+        assertTrue(rec.clicks[3].first in 580f..620f)
+    }
+
+    @Test
+    fun pauseResumeAndClose() {
+        Prefs.savePoints(app, listOf(ClickPoint(400, 800)))
+        Prefs.setInt(app, "mode", 1)
+        Prefs.setInt(app, "endMode", 0)
+        val (s, _) = launch()
+        play(s)
+        idle(2)
+        val n1 = s.debugState().third
+        assertTrue(n1 > 0)
+        s.debugTogglePlayPause()
+        assertEquals(true, s.debugState().second)
+        idle(3)
+        assertEquals(n1, s.debugState().third)
+        s.debugTogglePlayPause()
+        idle(2)
+        assertTrue(s.debugState().third > n1)
+        s.debugBarClick(R.id.btnClose)
+        assertEquals(0, s.debugTargetCount())
+        assertEquals(false, s.debugState().first)
+    }
+
+    @Test
+    fun superModeHasVariedPressAndOffsets() {
+        Prefs.savePoints(app, listOf(ClickPoint(500, 500)))
+        Prefs.setInt(app, "mode", 2)
+        Prefs.setInt(app, "endMode", 1)
+        Prefs.setInt(app, "endCount", 60)
+        val (s, _) = launch()
+        play(s)
+        idle(90)
+        assertEquals(60, rec.clicks.size)
+        assertTrue(rec.clicks.map { it.third }.distinct().size > 3)
+        rec.clicks.forEach { (x, y, _) ->
+            assertTrue(x >= 478f && x <= 522f)
+            assertTrue(y >= 478f && y <= 522f)
+        }
+    }
+
+    @Test
+    fun normalModeAwaitsAndFixedCoords() {
+        Prefs.savePoints(app, listOf(ClickPoint(123, 456)))
+        Prefs.setInt(app, "mode", 0)
+        Prefs.setInt(app, "interval", 40)
+        Prefs.setInt(app, "endMode", 1)
+        Prefs.setInt(app, "endCount", 5)
+        val (s, _) = launch()
+        play(s)
+        idle(5)
+        assertEquals(5, rec.clicks.size)
+        rec.clicks.forEach { (x, y, _) ->
+            assertEquals(123f, x, 0f)
+            assertEquals(456f, y, 0f)
+        }
+    }
+
+    @Test
+    fun refreshSyncsPointsWhileRunning() {
+        Prefs.savePoints(app, listOf(ClickPoint(400, 800)))
+        Prefs.setInt(app, "mode", 1)
+        Prefs.setInt(app, "endMode", 0)
+        val (s, _) = launch()
+        play(s)
+        idle(1)
+        assertEquals(1, s.debugTargetCount())
+        Prefs.savePoints(app, listOf(ClickPoint(10, 10), ClickPoint(20, 20)))
+        s.onStartCommand(
+            Intent(app, FloatingService::class.java).setAction(FloatingService.ACTION_REFRESH), 0, 2
+        )
+        assertEquals(2, s.debugTargetCount())
+        s.debugBarClick(R.id.btnClose)
+    }
+
+    @Test
+    fun overlayRevokedStopsInsteadOfClickingBlind() {
+        ShadowSettings.setCanDrawOverlays(false)
+        Prefs.savePoints(app, listOf(ClickPoint(400, 800)))
+        Prefs.setInt(app, "mode", 1)
+        val (s, _) = launch()
+        idle(3)
+        assertEquals(0, rec.clicks.size)
+        assertEquals(false, s.debugState().first)
+    }
+
+    @Test
+    fun lowSpeedFactorDoesNotCancelGestures() {
+        Prefs.savePoints(app, listOf(ClickPoint(400, 800)))
+        Prefs.setInt(app, "mode", 1)
+        Prefs.setInt(app, "speedPct", 25)
+        Prefs.setInt(app, "endMode", 1)
+        Prefs.setInt(app, "endCount", 10)
+        val (s, _) = launch()
+        play(s)
+        idle(10)
+        assertEquals(10, rec.clicks.size)
+        rec.clicks.forEach { assertEquals(25L, it.third) }
+    }
+
+    @Test
+    fun targetsNotTouchableWhileRunningButTouchableWhenPaused() {
+        Prefs.savePoints(app, listOf(ClickPoint(400, 800)))
+        Prefs.setInt(app, "mode", 1)
+        Prefs.setInt(app, "endMode", 0)
+        val (s, _) = launch()
+        idle(1)
+        assertEquals(true, s.debugTargetTouchable())
+        play(s)
+        idle(1)
+        assertEquals(true, s.debugState().first)
+        assertEquals(false, s.debugTargetTouchable())
+        s.debugTogglePlayPause()
+        assertEquals(true, s.debugTargetTouchable())
+        s.debugTogglePlayPause()
+        idle(1)
+        assertEquals(false, s.debugTargetTouchable())
+        s.debugBarClick(R.id.btnClose)
+    }
+
+    @Test
+    fun slowSchemeUniformWithinTwoSeconds() {
+        Prefs.savePoints(app, listOf(ClickPoint(400, 800)))
+        Prefs.setInt(app, "mode", 1)
+        Prefs.setInt(app, "intervalScheme", 1)
+        Prefs.setInt(app, "endMode", 1)
+        Prefs.setInt(app, "endCount", 30)
+        val (s, _) = launch()
+        play(s)
+        idle(120)
+        assertEquals(30, rec.clicks.size)
+        val deltas = rec.times.zipWithNext { a, b -> b - a }
+        assertEquals(29, deltas.size)
+        deltas.forEach { d -> assertTrue("delta=$d deltas=$deltas", d in 1L..2000L) }
+        assertTrue(deltas.distinct().size > 10)
+        rec.clicks.forEachIndexed { idx, c ->
+            if (idx < deltas.size) assertTrue("press=${c.third} delta=${deltas[idx]}", c.third <= deltas[idx])
+        }
+    }
+
+    @Test
+    fun slowSchemeNormalModeCycleExact() {
+        Prefs.savePoints(app, listOf(ClickPoint(123, 456)))
+        Prefs.setInt(app, "mode", 0)
+        Prefs.setInt(app, "intervalScheme", 1)
+        Prefs.setInt(app, "endMode", 1)
+        Prefs.setInt(app, "endCount", 10)
+        val (s, _) = launch()
+        play(s)
+        idle(60)
+        assertEquals(10, rec.clicks.size)
+        val deltas = rec.times.zipWithNext { a, b -> b - a }
+        deltas.forEach { d -> assertTrue(d in 1L..2000L) }
+    }
+}

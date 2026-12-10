@@ -1,0 +1,91 @@
+package com.liuxi.bionicclicker
+
+import android.content.ComponentName
+import android.provider.Settings
+import android.view.View
+import android.widget.EditText
+import android.widget.RadioButton
+import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSettings
+
+/** 真实 inflate 主界面并模拟点击：权限拦截、加点、模式、方案、开始下发服务。 */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class MainActivityTest {
+
+    @Before
+    fun setUp() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        FloatingService.active = false
+        ClickerAccessibilityService.instance = null
+        ShadowSettings.setCanDrawOverlays(false)
+        Settings.Secure.putString(app.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, "")
+        Prefs.savePoints(app, emptyList())
+        Prefs.saveSchemes(app, emptyList())
+    }
+
+    @Test
+    fun fullStartFlowWithPermissionGates() {
+        val c = Robolectric.buildActivity(MainActivity::class.java)
+        val a = c.setup().get()
+
+        a.findViewById<View>(R.id.btnAddPoint).performClick()
+        assertEquals(1, Prefs.loadPoints(a).size)
+
+        a.findViewById<RadioButton>(R.id.rbSuper).performClick()
+        assertEquals(2, Prefs.getInt(a, "mode", 1))
+
+        a.findViewById<EditText>(R.id.etSchemeName).setText("s1")
+        a.findViewById<View>(R.id.btnSaveScheme).performClick()
+        assertEquals(1, Prefs.loadSchemes(a).size)
+
+        // 无悬浮窗权限：不下发服务，跳权限设置
+        a.findViewById<View>(R.id.btnStart).performClick()
+        assertNull(shadowOf(a.application).nextStartedService)
+
+        // 有悬浮窗、无无障碍：跳无障碍设置
+        ShadowSettings.setCanDrawOverlays(true)
+        a.findViewById<View>(R.id.btnStart).performClick()
+        assertNull(shadowOf(a.application).nextStartedService)
+        val jump = shadowOf(a).nextStartedActivity
+        assertNotNull(jump)
+        assertEquals(Settings.ACTION_ACCESSIBILITY_SETTINGS, jump.action)
+
+        // 双权限齐备：下发 FloatingService START
+        Settings.Secure.putString(
+            a.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            ComponentName(a, ClickerAccessibilityService::class.java).flattenToString()
+        )
+        a.findViewById<View>(R.id.btnStart).performClick()
+        val si = shadowOf(a.application).nextStartedService
+        assertNotNull(si)
+        assertEquals(FloatingService.ACTION_START, si.action)
+    }
+
+    @Test
+    fun countdownFieldLabeledAndPersisted() {
+        val c = Robolectric.buildActivity(MainActivity::class.java)
+        val a = c.setup().get()
+        val et = a.findViewById<EditText>(R.id.etCountdown)
+        assertEquals("3", et.text.toString())
+        et.setText("7")
+        a.findViewById<View>(R.id.btnAddPoint).performClick() // 触发保存路径无关，直接验证 start 保存
+        ShadowSettings.setCanDrawOverlays(true)
+        Settings.Secure.putString(
+            a.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            ComponentName(a, ClickerAccessibilityService::class.java).flattenToString()
+        )
+        a.findViewById<View>(R.id.btnStart).performClick()
+        assertEquals(7, Prefs.getInt(a, "countdown", 3))
+    }
+}

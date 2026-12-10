@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">仿生点击器</string>
+    <string name="accessibility_desc">用于在屏幕上模拟点击手势，实现自动连点功能。开启后本应用才能执行点击任务。</string>
+
+    <string name="perm_title">权限准备</string>
+    <string name="perm_accessibility">无障碍服务</string>
+    <string name="perm_overlay">悬浮窗权限</string>
+    <string name="perm_go_open">去开启</string>
+    <string name="perm_ok">已开启</string>
+    <string name="perm_off">未开启</string>
+
+    <string name="mode_title">点击模式</string>
+    <string name="mode_normal">普通模式</string>
+    <string name="mode_bionic">仿生模式</string>
+    <string name="mode_super">超级仿生模式</string>
+    <string name="mode_normal_desc">固定坐标、固定间隔点击。间隔可自定义（毫秒），等待每次手势完成后计时，节奏精准。</string>
+    <string name="mode_bionic_desc">与 FingerLike 仿生模式一致（默认参数下）：坐标 ±20px 均匀随机偏移（范围可调）；间隔 110ms 起步，每满 300 次 +30ms（疲劳减速），基础值封顶 510ms，再叠加 ±15ms 均匀抖动；按压固定 100ms。速度倍率 1.0× 时节奏与原版完全相同。</string>
+    <string name="mode_super_desc">增强随机性：高斯分布坐标偏移 + 手部漂移游走（范围随偏移滑杆联动）；按压时长 55–160ms 随机；间隔在疲劳基线上叠加均值回归游走与高斯抖动；随机出现 0.6–1.8s 微停顿、2.5–5s 长停顿与短时加速连击，节奏更接近真人。</string>
+    <string name="normal_interval_label">点击间隔（毫秒，≥20）</string>
+    <string name="interval_field_label">点击间隔（毫秒，≥20）</string>
+    <string name="endcount_field_label">目标数量（总次数 / 总轮数）</string>
+    <string name="countdown_field_label">开始倒计时（秒，0–10；点开始后倒数结束才开跑）</string>
+    <string name="speed_label">点击速度倍率（1.0× = 原版节奏；越小越快；下次开始生效）</string>
+    <string name="interval_scheme_label">间隔方案（慢速完全随机优先于模式节奏与速度倍率）</string>
+    <string name="interval_algo">跟随模式节奏</string>
+    <string name="interval_slow">慢速完全随机：0–2s 均匀</string>
+    <string name="toast_overlay_ready">悬浮窗已就绪，点控制条 ▶ 开始点击</string>
+    <string name="jitter_label">坐标偏移范围（像素，0 = 不偏移；仿生默认 20；下次开始生效）</string>
+
+    <string name="run_title">运行设置</string>
+    <string name="end_infinite">无限循环</string>
+    <string name="end_clicks">按总次数</string>
+    <string name="end_rounds">按总轮数</string>
+    <string name="end_count_hint">数量</string>
+    <string name="countdown_label">开始倒计时（秒，0–10）</string>
+
+    <string name="points_title">点击点位（按序号轮询，每点每轮 1 次）</string>
+    <string name="points_add">添加点位</string>
+    <string name="points_empty">暂无点位，点击下方按钮添加；开始任务后可直接拖动屏幕上的编号靶标调整位置。</string>
+    <string name="points_hint">长按靶标可禁用/删除；暂停或停止后可拖动校准；运行中靶标仅显示、触摸穿透，不会挡住点击落点。</string>
+
+    <string name="scheme_title">方案管理</string>
+    <string name="scheme_name_hint">方案名称</string>
+    <string name="scheme_save">保存当前配置</string>
+    <string name="scheme_load">加载</string>
+    <string name="scheme_delete">删除</string>
+
+    <string name="start">开始任务</string>
+    <string name="settings">设置</string>
+    <string name="about">关于</string>
+
+    <string name="settings_theme">主题</string>
+    <string name="theme_system">跟随系统</string>
+    <string name="theme_light">浅色</string>
+    <string name="theme_dark">深色</string>
+    <string name="settings_bubble_size">悬浮球大小</string>
+    <string name="settings_bubble_alpha">悬浮层不透明度</string>
+    <string name="settings_log">记录运行日志（CSV）</string>
+    <string name="settings_log_path">日志目录：Android/data/com.liuxi.bionicclicker/files/logs</string>
+    <string name="close">关闭</string>
+
+    <string name="about_text">仿生点击器 v1.0\n\n仿生模式随机算法与开源项目 FingerLike（MIT 协议）保持一致：\ngithub.com/shichen437/FingerLike\n（lib/providers/clicker_state.dart、lib/constants/clicker_constants.dart）\n\n超级仿生模式为增强随机性的扩展实现：高斯偏移、手部漂移、随机按压时长、均值回归间隔游走、随机停顿与加速连击。\n\n本应用免 Root，基于无障碍服务手势 API。请遵守目标应用的使用条款。</string>
+
+    <string name="toast_need_accessibility">请先开启无障碍服务</string>
+    <string name="toast_need_overlay">请先授予悬浮窗权限</string>
+    <string name="toast_need_point">请至少添加并启用一个点位</string>
+    <string name="toast_saved">已保存</string>
+    <string name="toast_loaded">已加载方案</string>
+    <string name="toast_task_done">任务完成，共点击 %1$d 次</string>
+    <string name="toast_res_changed">屏幕分辨率已变化，建议重新拖动靶标校准坐标</string>
+    <string name="toast_service_lost">无障碍服务未连接，任务已停止</string>
+
+    <string name="notif_channel">点击任务</string>
+    <string name="notif_title">仿生点击器运行中</string>
+    <string name="notif_stop">停止并退出</string>
+
+    <string name="menu_enable">启用</string>
+    <string name="menu_disable">禁用</string>
+    <string name="menu_delete">删除</string>
+</resources>
