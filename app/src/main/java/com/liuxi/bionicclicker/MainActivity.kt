@@ -40,12 +40,13 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         applyTheme()
         super.onCreate(savedInstanceState)
+        ClickConfig.init(this)
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
         setupListeners()
         loadConfigToUi()
         points.clear()
-        points.addAll(Prefs.loadPoints(this))
+        points.addAll(ClickConfig.loadPoints())
         renderPoints()
         renderSchemes()
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -70,7 +71,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         refreshPerms()
         points.clear()
-        points.addAll(Prefs.loadPoints(this))
+        points.addAll(ClickConfig.loadPoints())
         renderPoints()
     }
 
@@ -163,17 +164,17 @@ class MainActivity : AppCompatActivity() {
         }
         b.rgMode.setOnCheckedChangeListener { _, _ ->
             updateModeDesc()
-            Prefs.setInt(this, "mode", currentMode())
+            ClickConfig.setInt("mode", currentMode())
         }
         b.rgEnd.setOnCheckedChangeListener { _, _ ->
             val show = currentEndMode() != 0
             b.etEndCount.visibility = if (show) View.VISIBLE else View.GONE
             b.tvEndCountLabel.visibility = if (show) View.VISIBLE else View.GONE
-            Prefs.setInt(this, "endMode", currentEndMode())
+            ClickConfig.setInt("endMode", currentEndMode())
         }
         b.rgIntervalScheme.setOnCheckedChangeListener { _, _ ->
-            Prefs.setInt(
-                this, "intervalScheme",
+            ClickConfig.setInt(
+                "intervalScheme",
                 if (b.rgIntervalScheme.checkedRadioButtonId == R.id.rbSlow) 1 else 0
             )
         }
@@ -181,7 +182,7 @@ class MainActivity : AppCompatActivity() {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                 val pct = (progress + 25).coerceIn(25, 400)
                 b.tvSpeedVal.text = (pct / 100.0).toString() + "×"
-                Prefs.setInt(this@MainActivity, "speedPct", pct)
+                ClickConfig.setInt("speedPct", pct)
             }
 
             override fun onStartTrackingTouch(sb: SeekBar?) {}
@@ -191,7 +192,7 @@ class MainActivity : AppCompatActivity() {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                 val r = progress.coerceIn(0, 100)
                 b.tvJitterVal.text = r.toString() + "px"
-                Prefs.setInt(this@MainActivity, "jitterRange", r)
+                ClickConfig.setInt("jitterRange", r)
             }
 
             override fun onStartTrackingTouch(sb: SeekBar?) {}
@@ -200,7 +201,7 @@ class MainActivity : AppCompatActivity() {
         b.btnAddPoint.setOnClickListener {
             val (w, h) = realSize()
             points.add(ClickPoint(w / 2, h / 2))
-            Prefs.savePoints(this, points)
+            ClickConfig.savePoints(points)
             renderPoints()
         }
         b.btnSaveScheme.setOnClickListener { saveScheme() }
@@ -218,46 +219,46 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadConfigToUi() {
-        when (Prefs.getInt(this, "mode", 1)) {
+        when (ClickConfig.getInt("mode", 1)) {
             0 -> b.rgMode.check(R.id.rbNormal)
             2 -> b.rgMode.check(R.id.rbSuper)
             else -> b.rgMode.check(R.id.rbBionic)
         }
-        when (Prefs.getInt(this, "endMode", 0)) {
+        when (ClickConfig.getInt("endMode", 0)) {
             1 -> b.rgEnd.check(R.id.rbClicks)
             2 -> b.rgEnd.check(R.id.rbRounds)
             else -> b.rgEnd.check(R.id.rbInfinite)
         }
-        b.etEndCount.setText(Prefs.getInt(this, "endCount", 100).toString())
+        b.etEndCount.setText(ClickConfig.getInt("endCount", 100).toString())
         b.etEndCount.visibility = if (currentEndMode() == 0) View.GONE else View.VISIBLE
         b.tvEndCountLabel.visibility = if (currentEndMode() == 0) View.GONE else View.VISIBLE
-        b.etCountdown.setText(Prefs.getInt(this, "countdown", 3).toString())
-        if (Prefs.getInt(this, "intervalScheme", 1) == 1) {
+        b.etCountdown.setText(ClickConfig.getInt("countdown", 3).toString())
+        if (ClickConfig.getInt("intervalScheme", 1) == 1) {
             b.rgIntervalScheme.check(R.id.rbSlow)
         } else {
             b.rgIntervalScheme.check(R.id.rbAlgo)
         }
-        b.etInterval.setText(Prefs.getInt(this, "interval", 100).toString())
-        val pct = Prefs.getInt(this, "speedPct", 100).coerceIn(25, 400)
+        b.etInterval.setText(ClickConfig.getInt("interval", 100).toString())
+        val pct = ClickConfig.getInt("speedPct", 100).coerceIn(25, 400)
         b.sbSpeed.progress = pct - 25
         b.tvSpeedVal.text = (pct / 100.0).toString() + "×"
-        val range = Prefs.getInt(this, "jitterRange", 20).coerceIn(0, 100)
+        val range = ClickConfig.getInt("jitterRange", 20).coerceIn(0, 100)
         b.sbJitter.progress = range
         b.tvJitterVal.text = range.toString() + "px"
         updateModeDesc()
     }
 
     private fun saveConfigFromUi() {
-        Prefs.setInt(this, "mode", currentMode())
-        Prefs.setInt(this, "endMode", currentEndMode())
+        ClickConfig.setInt("mode", currentMode())
+        ClickConfig.setInt("endMode", currentEndMode())
         val count = (b.etEndCount.text.toString().toIntOrNull() ?: 100).coerceAtLeast(1)
-        Prefs.setInt(this, "endCount", count)
+        ClickConfig.setInt("endCount", count)
         b.etEndCount.setText(count.toString())
         val cd = (b.etCountdown.text.toString().toIntOrNull() ?: 3).coerceIn(0, 10)
-        Prefs.setInt(this, "countdown", cd)
+        ClickConfig.setInt("countdown", cd)
         b.etCountdown.setText(cd.toString())
         val iv = (b.etInterval.text.toString().toIntOrNull() ?: 100).coerceAtLeast(20)
-        Prefs.setInt(this, "interval", iv)
+        ClickConfig.setInt("interval", iv)
         b.etInterval.setText(iv.toString())
     }
 
@@ -280,7 +281,7 @@ class MainActivity : AppCompatActivity() {
                 isChecked = pt.enabled
                 setOnCheckedChangeListener { _, checked ->
                     pt.enabled = checked
-                    Prefs.savePoints(this@MainActivity, points)
+                    ClickConfig.savePoints(points)
                 }
             }
             val del = ImageButton(this).apply {
@@ -289,7 +290,7 @@ class MainActivity : AppCompatActivity() {
                 setColorFilter(ContextCompat.getColor(this@MainActivity, R.color.danger))
                 setOnClickListener {
                     points.removeAt(idx)
-                    Prefs.savePoints(this@MainActivity, points)
+                    ClickConfig.savePoints(points)
                     renderPoints()
                 }
             }
@@ -336,9 +337,9 @@ class MainActivity : AppCompatActivity() {
             .put("name", name)
             .put("mode", currentMode())
             .put("endMode", currentEndMode())
-            .put("endCount", Prefs.getInt(this, "endCount", 100))
-            .put("countdown", Prefs.getInt(this, "countdown", 3))
-            .put("interval", Prefs.getInt(this, "interval", 100))
+            .put("endCount", ClickConfig.getInt("endCount", 100))
+            .put("countdown", ClickConfig.getInt("countdown", 3))
+            .put("interval", ClickConfig.getInt("interval", 100))
             .put("points", ptsArr)
         val list = Prefs.loadSchemes(this)
         val old = list.indexOfFirst { it.optString("name") == name }
@@ -353,18 +354,18 @@ class MainActivity : AppCompatActivity() {
         val idx = b.spSchemes.selectedItemPosition
         if (idx < 0 || idx >= list.size) return
         val o = list[idx]
-        Prefs.setInt(this, "mode", o.optInt("mode", 1))
-        Prefs.setInt(this, "endMode", o.optInt("endMode", 0))
-        Prefs.setInt(this, "endCount", o.optInt("endCount", 100))
-        Prefs.setInt(this, "countdown", o.optInt("countdown", 3))
-        Prefs.setInt(this, "interval", o.optInt("interval", 100))
+        ClickConfig.setInt("mode", o.optInt("mode", 1))
+        ClickConfig.setInt("endMode", o.optInt("endMode", 0))
+        ClickConfig.setInt("endCount", o.optInt("endCount", 100))
+        ClickConfig.setInt("countdown", o.optInt("countdown", 3))
+        ClickConfig.setInt("interval", o.optInt("interval", 100))
         points.clear()
         val arr = o.optJSONArray("points") ?: JSONArray()
         for (i in 0 until arr.length()) {
             val p = arr.getJSONObject(i)
             points.add(ClickPoint(p.getInt("x"), p.getInt("y"), p.optBoolean("enabled", true)))
         }
-        Prefs.savePoints(this, points)
+        ClickConfig.savePoints(points)
         loadConfigToUi()
         renderPoints()
         toast(getString(R.string.toast_loaded))
@@ -436,7 +437,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         saveConfigFromUi()
-        Prefs.savePoints(this, points)
+        ClickConfig.savePoints(points)
         val (w, h) = realSize()
         Prefs.setInt(this, "resW", w)
         Prefs.setInt(this, "resH", h)

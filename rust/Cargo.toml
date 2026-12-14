@@ -1,0 +1,20 @@
+[package]
+name = "bionic-core"
+version = "1.5.0"
+edition = "2021"
+authors = ["liuxi"]
+license = "MIT"
+description = "BionicClicker 点击决策内核：三种点击模式、随机源、轮询调度"
+
+[lib]
+name = "bionic_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+jni = "0.21"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

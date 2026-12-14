@@ -28,9 +28,11 @@ class MainActivityTest {
         val app = ApplicationProvider.getApplicationContext<android.app.Application>()
         FloatingService.active = false
         ClickerAccessibilityService.instance = null
+        ClickConfig.resetForTest()
+        ClickConfig.init(app)
         ShadowSettings.setCanDrawOverlays(false)
         Settings.Secure.putString(app.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, "")
-        Prefs.savePoints(app, emptyList())
+        ClickConfig.savePoints(emptyList())
         Prefs.saveSchemes(app, emptyList())
     }
 
@@ -40,10 +42,10 @@ class MainActivityTest {
         val a = c.setup().get()
 
         a.findViewById<View>(R.id.btnAddPoint).performClick()
-        assertEquals(1, Prefs.loadPoints(a).size)
+        assertEquals(1, ClickConfig.loadPoints().size)
 
         a.findViewById<RadioButton>(R.id.rbSuper).performClick()
-        assertEquals(2, Prefs.getInt(a, "mode", 1))
+        assertEquals(2, ClickConfig.getInt("mode", 1))
 
         a.findViewById<EditText>(R.id.etSchemeName).setText("s1")
         a.findViewById<View>(R.id.btnSaveScheme).performClick()
@@ -86,6 +88,6 @@ class MainActivityTest {
             ComponentName(a, ClickerAccessibilityService::class.java).flattenToString()
         )
         a.findViewById<View>(R.id.btnStart).performClick()
-        assertEquals(7, Prefs.getInt(a, "countdown", 3))
+        assertEquals(7, ClickConfig.getInt("countdown", 3))
     }
 }

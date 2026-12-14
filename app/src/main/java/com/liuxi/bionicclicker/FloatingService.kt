@@ -83,7 +83,6 @@ class FloatingService : Service() {
     private var countdownView: TextView? = null
     private var barParams: WindowManager.LayoutParams? = null
 
-    private var engine: ClickEngine? = null
     private var runJob: Job? = null
     private var startJob: Job? = null
 
@@ -93,14 +92,8 @@ class FloatingService : Service() {
     @Volatile
     private var paused = false
     private var clickCount = 0
-    private var roundsDone = 0
-    private var cursor = -1
     private var targetsVisible = true
     private var logger: ClickLogger? = null
-    private var endMode = 0
-    private var endCount = 100
-    private var intervalScheme = 1
-    private var slowRandom: kotlin.random.Random = kotlin.random.Random.Default
     private var screenReceiver: BroadcastReceiver? = null
 
     private var dragStartX = 0f
@@ -114,6 +107,7 @@ class FloatingService : Service() {
     override fun onCreate() {
         super.onCreate()
         active = true
+        ClickConfig.init(this)
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(
@@ -134,7 +128,7 @@ class FloatingService : Service() {
                     return START_NOT_STICKY
                 }
                 points.clear()
-                points.addAll(Prefs.loadPoints(this))
+                points.addAll(ClickConfig.loadPoints())
                 rebuildTargets()
                 return START_NOT_STICKY
             }
@@ -152,17 +146,7 @@ class FloatingService : Service() {
                 teardownOverlays()
 
                 points.clear()
-                points.addAll(Prefs.loadPoints(this))
-                endMode = Prefs.getInt(this, "endMode", 0)
-                endCount = Prefs.getInt(this, "endCount", 100).coerceAtLeast(1)
-                intervalScheme = Prefs.getInt(this, "intervalScheme", 1)
-                val factor = Prefs.getInt(this, "speedPct", 100).coerceIn(25, 400) / 100.0
-                val range = Prefs.getInt(this, "jitterRange", 20).coerceIn(0, 100)
-                engine = when (Prefs.getInt(this, "mode", 1)) {
-                    0 -> NormalEngine(Prefs.getInt(this, "interval", 100).toLong(), factor)
-                    2 -> SuperBionicEngine(null, range, factor)
-                    else -> BionicEngine(null, range, factor)
-                }
+                points.addAll(ClickConfig.loadPoints())
                 checkResolution()
                 showBar()
                 rebuildTargets()
@@ -425,7 +409,7 @@ class FloatingService : Service() {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     handler.removeCallbacks(longPress)
-                    if (targetMoved) Prefs.savePoints(this, points)
+                    if (targetMoved) ClickConfig.savePoints(points)
                     true
                 }
                 else -> false
@@ -444,13 +428,15 @@ class FloatingService : Service() {
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> {
-                    pt.enabled = !pt.enabled
-                    Prefs.savePoints(this, points)
+                    ClickConfig.toggleAt(idx)
+                    points.clear()
+                    points.addAll(ClickConfig.loadPoints())
                     rebuildTargets()
                 }
                 2 -> {
-                    points.removeAt(idx)
-                    Prefs.savePoints(this, points)
+                    ClickConfig.removeAt(idx)
+                    points.clear()
+                    points.addAll(ClickConfig.loadPoints())
                     rebuildTargets()
                 }
             }
@@ -472,15 +458,16 @@ class FloatingService : Service() {
 
     private fun addPointAtCenter() {
         val (w, h) = realDisplaySize()
-        points.add(ClickPoint(w / 2, h / 2))
-        Prefs.savePoints(this, points)
+        ClickConfig.addPoint(w / 2, h / 2)
+        points.clear()
+        points.addAll(ClickConfig.loadPoints())
         rebuildTargets()
     }
 
     private fun removeLastPoint() {
-        if (points.isEmpty()) return
-        points.removeAt(points.size - 1)
-        Prefs.savePoints(this, points)
+        ClickConfig.removeLastPoint()
+        points.clear()
+        points.addAll(ClickConfig.loadPoints())
         rebuildTargets()
     }
 
@@ -507,7 +494,7 @@ class FloatingService : Service() {
         if (!running) {
             startJob?.cancel()
             startJob = scope.launch {
-                val cd = Prefs.getInt(this@FloatingService, "countdown", 3).coerceIn(0, 10)
+                val cd = ClickConfig.getInt("countdown", 3).coerceIn(0, 10)
                 if (cd > 0) showCountdown(cd)
                 startEngine()
             }
@@ -521,86 +508,56 @@ class FloatingService : Service() {
         running = false
         paused = false
         runJob?.cancel()
+        ClickConfig.stopTask()
         updatePlayIcon()
     }
 
-    private fun endReached(i: Int): Boolean = when (endMode) {
-        1 -> i >= endCount
-        2 -> roundsDone >= endCount
-        else -> false
-    }
-
-    private fun nextPoint(): ClickPoint? {
-        val n = points.size
-        if (n == 0) return null
-        var idx = cursor
-        var steps = 0
-        do {
-            idx = (idx + 1) % n
-            steps++
-            if (steps > n) return null
-        } while (!points[idx].enabled)
-        if (cursor >= 0 && idx <= cursor) {
-            roundsDone++
-            if (endMode == 2 && roundsDone >= endCount) return null
-        }
-        cursor = idx
-        return points[idx]
-    }
-
     private fun startEngine() {
-        val eng = engine ?: return
-        if (points.none { it.enabled }) {
+        // 全部决策交给 Rust：模式、抖动、间隔、轮询、结束判定
+        if (!ClickConfig.startTask()) {
             toast(getString(R.string.toast_need_point))
             return
         }
         runJob?.cancel()
-        eng.reset()
-        slowRandom = kotlin.random.Random(java.security.SecureRandom().nextLong())
         clickCount = 0
-        roundsDone = 0
-        cursor = -1
         running = true
         paused = false
         logger = ClickLogger(this, Prefs.getBool(this, "log", false))
         updatePlayIcon()
         updateCount()
         runJob = scope.launch {
+            val out = DoubleArray(6)
+            var finished = false
             try {
-                var i = 0
                 while (isActive && running) {
                     while (paused && isActive && running) delay(120)
                     if (!running || !isActive) break
-                    if (endReached(i)) break
                     val svc = ClickerAccessibilityService.instance
                     if (svc == null) {
                         toast(getString(R.string.toast_service_lost))
                         break
                     }
-                    val pt = nextPoint()
-                    if (pt == null) {
-                        toast(getString(R.string.toast_need_point))
-                        break
+                    when (ClickConfig.nextStep(out)) {
+                        ClickConfig.STATUS_NEED_POINT -> {
+                            toast(getString(R.string.toast_need_point))
+                            break
+                        }
+                        ClickConfig.STATUS_FINISHED -> {
+                            finished = true
+                            break
+                        }
                     }
-                    val a = eng.next(i, pt)
-                    // 间隔方案1：整周期在 1..2000ms 内完全随机（连续均匀）；
-                    // 按压压缩到不超过周期，保证手势完整、周期精确等于随机值
-                    val drawn = if (intervalScheme == 1) (slowRandom.nextInt(2000) + 1).toLong() else 0L
-                    val press = when {
-                        intervalScheme != 1 -> a.pressMs
-                        a.awaitCompletion -> min(a.pressMs, max(1L, drawn / 2))
-                        else -> min(a.pressMs, drawn)
-                    }
-                    val sleep = when {
-                        intervalScheme != 1 -> a.sleepMs
-                        a.awaitCompletion -> drawn - press
-                        else -> drawn
-                    }
-                    if (a.awaitCompletion) {
+                    val x = out[0].toFloat()
+                    val y = out[1].toFloat()
+                    val press = out[2].toLong()
+                    val sleep = out[3].toLong()
+                    val idx = out[4].toInt()
+                    val await = out[5] > 0.5
+                    if (await) {
                         try {
                             kotlinx.coroutines.withTimeout(3000) {
                                 suspendCancellableCoroutine { cont ->
-                                    svc.performClick(a.x, a.y, press) {
+                                    svc.performClick(x, y, press) {
                                         if (cont.isActive) cont.resume(Unit)
                                     }
                                 }
@@ -609,16 +566,15 @@ class FloatingService : Service() {
                             // 手势回调超时（服务异常等）：跳过等待继续节奏，避免任务挂死
                         }
                     } else {
-                        svc.performClick(a.x, a.y, press, null)
+                        svc.performClick(x, y, press, null)
                     }
-                    logger?.log(i, a.x, a.y, press, sleep)
-                    i++
-                    clickCount = i
+                    logger?.log(idx, x, y, press, sleep)
+                    clickCount = ClickConfig.clickCount()
                     updateCount()
                     delay(sleep)
                 }
-                if (running && endReached(i)) {
-                    toast(getString(R.string.toast_task_done, i))
+                if (finished && running) {
+                    toast(getString(R.string.toast_task_done, clickCount))
                 }
             } finally {
                 running = false

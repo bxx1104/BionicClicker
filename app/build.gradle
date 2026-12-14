@@ -11,8 +11,11 @@ android {
         applicationId "com.liuxi.bionicclicker"
         minSdk 26
         targetSdk 34
-        versionCode 5
-        versionName "1.4"
+        versionCode 6
+        versionName "1.5"
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64'
+        }
     }
 
     buildTypes {
@@ -31,12 +34,18 @@ android {
     buildFeatures {
         viewBinding true
     }
+    sourceSets {
+        main {
+            jniLibs.srcDirs = ['src/main/jniLibs']
+        }
+    }
     testOptions {
         unitTests {
             includeAndroidResources = true
             all {
                 it.systemProperty 'javax.net.ssl.trustStore', '/home/user/android-tools/truststore.jks'
                 it.systemProperty 'javax.net.ssl.trustStorePassword', 'changeit'
+                it.systemProperty 'java.library.path', new File(rootDir, 'rust/target/release').absolutePath
                 it.maxHeapSize = '1g'
             }
         }
@@ -52,3 +61,44 @@ dependencies {
     testImplementation 'org.robolectric:robolectric:4.12.2'
     testImplementation 'androidx.test:core:1.5.0'
 }
+// ---------- Rust 内核交叉编译 ----------
+
+def rustDir = new File(rootDir, 'rust')
+def rustAbis = [
+        'arm64-v8a'  : 'aarch64-linux-android',
+        'armeabi-v7a': 'armv7-linux-androideabi',
+        'x86_64'     : 'x86_64-linux-android',
+]
+
+tasks.register('cargoBuild') {
+    group = 'build'
+    description = 'Rust 内核回归编译（宿主 .so，供 JVM 单测加载）'
+    doLast {
+        def cargo = new File(System.getProperty('user.home'), '.cargo/bin/cargo').absolutePath
+        providers.exec {
+            workingDir rustDir
+            commandLine cargo, 'build', '--release'
+        }.result.get().assertNormalExitValue()
+    }
+}
+
+tasks.register('cargoBuildAndroid') {
+    group = 'build'
+    description = 'Rust 内核交叉编译三种 ABI 并写入 jniLibs'
+    doLast {
+        def cargo = new File(System.getProperty('user.home'), '.cargo/bin/cargo').absolutePath
+        rustAbis.each { abi, target ->
+            providers.exec {
+                workingDir rustDir
+                commandLine cargo, 'build', '--release', '--target', target
+            }.result.get().assertNormalExitValue()
+            copy {
+                from new File(rustDir, "target/$target/release/libbionic_core.so")
+                into new File(projectDir, "src/main/jniLibs/$abi")
+            }
+        }
+    }
+}
+
+tasks.named('preBuild').configure { dependsOn 'cargoBuildAndroid' }
+tasks.matching { it.name == 'testDebugUnitTest' }.configureEach { dependsOn 'cargoBuild' }

@@ -53,10 +53,12 @@ class FloatingServiceTest {
         )
         rec = RecordingClicker()
         ClickerAccessibilityService.instance = rec
-        Prefs.setInt(app, "countdown", 0)
-        Prefs.setInt(app, "speedPct", 100)
-        Prefs.setInt(app, "jitterRange", 20)
-        Prefs.setInt(app, "intervalScheme", 0)
+        ClickConfig.resetForTest()
+        ClickConfig.init(app)
+        ClickConfig.setInt("countdown", 0)
+        ClickConfig.setInt("speedPct", 100)
+        ClickConfig.setInt("jitterRange", 20)
+        ClickConfig.setInt("intervalScheme", 0)
     }
 
     @After
@@ -81,8 +83,8 @@ class FloatingServiceTest {
 
     @Test
     fun startOnlyShowsOverlayAndDoesNotAutoClick() {
-        Prefs.savePoints(app, listOf(ClickPoint(400, 800)))
-        Prefs.setInt(app, "mode", 1)
+        ClickConfig.savePoints(listOf(ClickPoint(400, 800)))
+        ClickConfig.setInt("mode", 1)
         val (s, _) = launch()
         idle(3)
         assertEquals(0, rec.clicks.size)
@@ -96,10 +98,10 @@ class FloatingServiceTest {
 
     @Test
     fun bionicEndByClicksAndJitterRange() {
-        Prefs.savePoints(app, listOf(ClickPoint(400, 800)))
-        Prefs.setInt(app, "mode", 1)
-        Prefs.setInt(app, "endMode", 1)
-        Prefs.setInt(app, "endCount", 6)
+        ClickConfig.savePoints(listOf(ClickPoint(400, 800)))
+        ClickConfig.setInt("mode", 1)
+        ClickConfig.setInt("endMode", 1)
+        ClickConfig.setInt("endCount", 6)
         val (s, _) = launch()
         play(s)
         idle(10)
@@ -114,10 +116,10 @@ class FloatingServiceTest {
 
     @Test
     fun multiPointRotationAndRoundsEnd() {
-        Prefs.savePoints(app, listOf(ClickPoint(200, 300), ClickPoint(600, 900)))
-        Prefs.setInt(app, "mode", 1)
-        Prefs.setInt(app, "endMode", 2)
-        Prefs.setInt(app, "endCount", 2)
+        ClickConfig.savePoints(listOf(ClickPoint(200, 300), ClickPoint(600, 900)))
+        ClickConfig.setInt("mode", 1)
+        ClickConfig.setInt("endMode", 2)
+        ClickConfig.setInt("endCount", 2)
         val (s, _) = launch()
         play(s)
         idle(10)
@@ -130,9 +132,9 @@ class FloatingServiceTest {
 
     @Test
     fun pauseResumeAndClose() {
-        Prefs.savePoints(app, listOf(ClickPoint(400, 800)))
-        Prefs.setInt(app, "mode", 1)
-        Prefs.setInt(app, "endMode", 0)
+        ClickConfig.savePoints(listOf(ClickPoint(400, 800)))
+        ClickConfig.setInt("mode", 1)
+        ClickConfig.setInt("endMode", 0)
         val (s, _) = launch()
         play(s)
         idle(2)
@@ -152,10 +154,10 @@ class FloatingServiceTest {
 
     @Test
     fun superModeHasVariedPressAndOffsets() {
-        Prefs.savePoints(app, listOf(ClickPoint(500, 500)))
-        Prefs.setInt(app, "mode", 2)
-        Prefs.setInt(app, "endMode", 1)
-        Prefs.setInt(app, "endCount", 60)
+        ClickConfig.savePoints(listOf(ClickPoint(500, 500)))
+        ClickConfig.setInt("mode", 2)
+        ClickConfig.setInt("endMode", 1)
+        ClickConfig.setInt("endCount", 60)
         val (s, _) = launch()
         play(s)
         idle(90)
@@ -169,11 +171,11 @@ class FloatingServiceTest {
 
     @Test
     fun normalModeAwaitsAndFixedCoords() {
-        Prefs.savePoints(app, listOf(ClickPoint(123, 456)))
-        Prefs.setInt(app, "mode", 0)
-        Prefs.setInt(app, "interval", 40)
-        Prefs.setInt(app, "endMode", 1)
-        Prefs.setInt(app, "endCount", 5)
+        ClickConfig.savePoints(listOf(ClickPoint(123, 456)))
+        ClickConfig.setInt("mode", 0)
+        ClickConfig.setInt("interval", 40)
+        ClickConfig.setInt("endMode", 1)
+        ClickConfig.setInt("endCount", 5)
         val (s, _) = launch()
         play(s)
         idle(5)
@@ -186,14 +188,14 @@ class FloatingServiceTest {
 
     @Test
     fun refreshSyncsPointsWhileRunning() {
-        Prefs.savePoints(app, listOf(ClickPoint(400, 800)))
-        Prefs.setInt(app, "mode", 1)
-        Prefs.setInt(app, "endMode", 0)
+        ClickConfig.savePoints(listOf(ClickPoint(400, 800)))
+        ClickConfig.setInt("mode", 1)
+        ClickConfig.setInt("endMode", 0)
         val (s, _) = launch()
         play(s)
         idle(1)
         assertEquals(1, s.debugTargetCount())
-        Prefs.savePoints(app, listOf(ClickPoint(10, 10), ClickPoint(20, 20)))
+        ClickConfig.savePoints(listOf(ClickPoint(10, 10), ClickPoint(20, 20)))
         s.onStartCommand(
             Intent(app, FloatingService::class.java).setAction(FloatingService.ACTION_REFRESH), 0, 2
         )
@@ -204,8 +206,8 @@ class FloatingServiceTest {
     @Test
     fun overlayRevokedStopsInsteadOfClickingBlind() {
         ShadowSettings.setCanDrawOverlays(false)
-        Prefs.savePoints(app, listOf(ClickPoint(400, 800)))
-        Prefs.setInt(app, "mode", 1)
+        ClickConfig.savePoints(listOf(ClickPoint(400, 800)))
+        ClickConfig.setInt("mode", 1)
         val (s, _) = launch()
         idle(3)
         assertEquals(0, rec.clicks.size)
@@ -214,11 +216,11 @@ class FloatingServiceTest {
 
     @Test
     fun lowSpeedFactorDoesNotCancelGestures() {
-        Prefs.savePoints(app, listOf(ClickPoint(400, 800)))
-        Prefs.setInt(app, "mode", 1)
-        Prefs.setInt(app, "speedPct", 25)
-        Prefs.setInt(app, "endMode", 1)
-        Prefs.setInt(app, "endCount", 10)
+        ClickConfig.savePoints(listOf(ClickPoint(400, 800)))
+        ClickConfig.setInt("mode", 1)
+        ClickConfig.setInt("speedPct", 25)
+        ClickConfig.setInt("endMode", 1)
+        ClickConfig.setInt("endCount", 10)
         val (s, _) = launch()
         play(s)
         idle(10)
@@ -228,9 +230,9 @@ class FloatingServiceTest {
 
     @Test
     fun targetsNotTouchableWhileRunningButTouchableWhenPaused() {
-        Prefs.savePoints(app, listOf(ClickPoint(400, 800)))
-        Prefs.setInt(app, "mode", 1)
-        Prefs.setInt(app, "endMode", 0)
+        ClickConfig.savePoints(listOf(ClickPoint(400, 800)))
+        ClickConfig.setInt("mode", 1)
+        ClickConfig.setInt("endMode", 0)
         val (s, _) = launch()
         idle(1)
         assertEquals(true, s.debugTargetTouchable())
@@ -248,11 +250,11 @@ class FloatingServiceTest {
 
     @Test
     fun slowSchemeUniformWithinTwoSeconds() {
-        Prefs.savePoints(app, listOf(ClickPoint(400, 800)))
-        Prefs.setInt(app, "mode", 1)
-        Prefs.setInt(app, "intervalScheme", 1)
-        Prefs.setInt(app, "endMode", 1)
-        Prefs.setInt(app, "endCount", 30)
+        ClickConfig.savePoints(listOf(ClickPoint(400, 800)))
+        ClickConfig.setInt("mode", 1)
+        ClickConfig.setInt("intervalScheme", 1)
+        ClickConfig.setInt("endMode", 1)
+        ClickConfig.setInt("endCount", 30)
         val (s, _) = launch()
         play(s)
         idle(120)
@@ -268,11 +270,11 @@ class FloatingServiceTest {
 
     @Test
     fun slowSchemeNormalModeCycleExact() {
-        Prefs.savePoints(app, listOf(ClickPoint(123, 456)))
-        Prefs.setInt(app, "mode", 0)
-        Prefs.setInt(app, "intervalScheme", 1)
-        Prefs.setInt(app, "endMode", 1)
-        Prefs.setInt(app, "endCount", 10)
+        ClickConfig.savePoints(listOf(ClickPoint(123, 456)))
+        ClickConfig.setInt("mode", 0)
+        ClickConfig.setInt("intervalScheme", 1)
+        ClickConfig.setInt("endMode", 1)
+        ClickConfig.setInt("endCount", 10)
         val (s, _) = launch()
         play(s)
         idle(60)
