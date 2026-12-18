@@ -9,6 +9,19 @@
     <string name="perm_go_open">去开启</string>
     <string name="perm_ok">已开启</string>
     <string name="perm_off">未开启</string>
+    <string name="perm_root">Root 权限（su）</string>
+    <string name="root_check">检测</string>
+    <string name="root_checking">检测中…</string>
+    <string name="root_unknown">未检测</string>
+    <string name="root_ok">可用</string>
+    <string name="root_fail">不可用</string>
+    <string name="acc_not_needed_hint">当前为 Root 点击方式，无需开启无障碍服务</string>
+
+    <string name="click_method_title">点击方式</string>
+    <string name="click_method_acc">无障碍手势（免 Root）</string>
+    <string name="click_method_root">Root（su 注入）</string>
+    <string name="click_method_acc_desc">通过系统无障碍服务发送点击手势，无需 root。需要开启无障碍服务与悬浮窗权限。</string>
+    <string name="click_method_root_desc">通过 root 权限执行 input 注入点击，无需开启无障碍，只需悬浮窗权限。首次使用请在 root 授权弹窗中点“允许”。注意：每次点击都要启动一次 input 命令（约 0.1–0.3 秒），若算法间隔短于命令耗时，实际节奏以命令返回为准；慢速完全随机（0–2 秒）不受影响。</string>
 
     <string name="mode_title">点击模式</string>
     <string name="mode_normal">普通模式</string>
@@ -60,7 +73,7 @@
     <string name="settings_log_path">日志目录：Android/data/com.liuxi.bionicclicker/files/logs</string>
     <string name="close">关闭</string>
 
-    <string name="about_text">仿生点击器 v1.0\n\n仿生模式随机算法与开源项目 FingerLike（MIT 协议）保持一致：\ngithub.com/shichen437/FingerLike\n（lib/providers/clicker_state.dart、lib/constants/clicker_constants.dart）\n\n超级仿生模式为增强随机性的扩展实现：高斯偏移、手部漂移、随机按压时长、均值回归间隔游走、随机停顿与加速连击。\n\n本应用免 Root，基于无障碍服务手势 API。请遵守目标应用的使用条款。</string>
+    <string name="about_text">仿生点击器 v1.6\n\n仿生模式随机算法与开源项目 FingerLike（MIT 协议）保持一致：\ngithub.com/shichen437/FingerLike\n（lib/providers/clicker_state.dart、lib/constants/clicker_constants.dart）\n\n超级仿生模式为增强随机性的扩展实现：高斯偏移、手部漂移、随机按压时长、均值回归间隔游走、随机停顿与加速连击。\n\nv1.6 新增 Root 点击方式：无需无障碍服务，通过 su 执行 input 注入点击（点击随机逻辑与无障碍方式完全一致）。\n\n默认方式免 Root，基于无障碍服务手势 API；有 root 的手机可在“点击方式”中切换为 Root。请遵守目标应用的使用条款。</string>
 
     <string name="toast_need_accessibility">请先开启无障碍服务</string>
     <string name="toast_need_overlay">请先授予悬浮窗权限</string>
@@ -70,6 +83,10 @@
     <string name="toast_task_done">任务完成，共点击 %1$d 次</string>
     <string name="toast_res_changed">屏幕分辨率已变化，建议重新拖动靶标校准坐标</string>
     <string name="toast_service_lost">无障碍服务未连接，任务已停止</string>
+    <string name="toast_root_ok">Root 可用（su 已授权）</string>
+    <string name="toast_root_failed">未获取到 Root，请确认手机已 Root 并在弹窗中允许</string>
+    <string name="toast_root_unavailable">Root 不可用：su 未授权或手机未 Root，任务未开始</string>
+    <string name="toast_root_lost">Root 通道中断，任务已停止</string>
 
     <string name="notif_channel">点击任务</string>
     <string name="notif_title">仿生点击器运行中</string>

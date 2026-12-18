@@ -31,6 +31,24 @@ private class RecordingClicker : ClickerAccessibilityService() {
     }
 }
 
+/** 记录 Root 通道点击的假实现（JVM 单测里没有真实 su）。 */
+private class FakeRootChannel : ClickChannel {
+    val clicks = mutableListOf<Triple<Float, Float, Long>>()
+    val times = mutableListOf<Long>()
+    var failAfter: Int = Int.MAX_VALUE
+    var closed = false
+    override fun click(x: Float, y: Float, pressMs: Long): Boolean {
+        if (clicks.size >= failAfter) return false
+        clicks.add(Triple(x, y, pressMs))
+        times.add(android.os.SystemClock.elapsedRealtime())
+        return true
+    }
+
+    override fun close() {
+        closed = true
+    }
+}
+
 /**
  * 在 JVM 上真实启动 FloatingService：走 onStartCommand → 悬浮层 inflate →
  * 控制条按钮 → 协程点击循环，用 ShadowLooper 推进时间验证行为。
@@ -59,12 +77,16 @@ class FloatingServiceTest {
         ClickConfig.setInt("speedPct", 100)
         ClickConfig.setInt("jitterRange", 20)
         ClickConfig.setInt("intervalScheme", 0)
+        Prefs.setInt(app, "clickMethod", 0)
+        FloatingService.rootChannelProvider = null
     }
 
     @After
     fun tearDown() {
         ClickerAccessibilityService.instance = null
         FloatingService.active = false
+        FloatingService.rootChannelProvider = null
+        Prefs.setInt(app, "clickMethod", 0)
     }
 
     private fun idle(seconds: Long) {
@@ -281,5 +303,83 @@ class FloatingServiceTest {
         assertEquals(10, rec.clicks.size)
         val deltas = rec.times.zipWithNext { a, b -> b - a }
         deltas.forEach { d -> assertTrue(d in 1L..2000L) }
+    }
+
+    @Test
+    fun rootMethodClicksThroughSuChannelWithoutAccessibility() {
+        ClickConfig.savePoints(listOf(ClickPoint(400, 800)))
+        ClickConfig.setInt("mode", 1)
+        ClickConfig.setInt("endMode", 1)
+        ClickConfig.setInt("endCount", 5)
+        Prefs.setInt(app, "clickMethod", 1)
+        ClickerAccessibilityService.instance = null // Root 方式不依赖无障碍
+        val fake = FakeRootChannel()
+        FloatingService.rootChannelProvider = { fake }
+        val (s, _) = launch()
+        play(s)
+        idle(10)
+        assertEquals(5, fake.clicks.size)
+        assertEquals(0, rec.clicks.size)
+        fake.clicks.forEach { (x, y, press) ->
+            assertTrue(x >= 380f && x <= 420f)
+            assertTrue(y >= 780f && y <= 820f)
+            assertEquals(100L, press)
+        }
+        assertEquals(false, s.debugState().first)
+    }
+
+    @Test
+    fun rootMethodKeepsSlowRandomTwoSecondLogic() {
+        ClickConfig.savePoints(listOf(ClickPoint(400, 800)))
+        ClickConfig.setInt("mode", 2)
+        ClickConfig.setInt("intervalScheme", 1)
+        ClickConfig.setInt("endMode", 1)
+        ClickConfig.setInt("endCount", 20)
+        Prefs.setInt(app, "clickMethod", 1)
+        ClickerAccessibilityService.instance = null
+        val fake = FakeRootChannel()
+        FloatingService.rootChannelProvider = { fake }
+        val (s, _) = launch()
+        play(s)
+        idle(90)
+        assertEquals(20, fake.clicks.size)
+        val deltas = fake.times.zipWithNext { a, b -> b - a }
+        assertEquals(19, deltas.size)
+        // 周期目标 1..2000ms；Root 路径要做命令耗时补偿，JVM 假时钟下允许 ±几毫秒测量误差
+        deltas.forEach { d -> assertTrue("delta=$d", d in 1L..2010L) }
+        assertTrue(deltas.count { it <= 2000L } >= 15)
+        assertTrue(deltas.distinct().size > 8)
+    }
+
+    @Test
+    fun rootUnavailableStopsTaskWithoutClicks() {
+        ClickConfig.savePoints(listOf(ClickPoint(400, 800)))
+        ClickConfig.setInt("mode", 1)
+        Prefs.setInt(app, "clickMethod", 1)
+        ClickerAccessibilityService.instance = null
+        FloatingService.rootChannelProvider = { null }
+        val (s, _) = launch()
+        play(s)
+        idle(3)
+        assertEquals(false, s.debugState().first)
+        assertEquals(0, rec.clicks.size)
+        assertEquals(0, s.debugState().third)
+    }
+
+    @Test
+    fun rootChannelFailureMidRunStopsAndCloses() {
+        ClickConfig.savePoints(listOf(ClickPoint(400, 800)))
+        ClickConfig.setInt("mode", 1)
+        ClickConfig.setInt("endMode", 0)
+        Prefs.setInt(app, "clickMethod", 1)
+        ClickerAccessibilityService.instance = null
+        val fake = FakeRootChannel().apply { failAfter = 2 }
+        FloatingService.rootChannelProvider = { fake }
+        val (s, _) = launch()
+        play(s)
+        idle(10)
+        assertEquals(2, fake.clicks.size)
+        assertEquals(false, s.debugState().first)
+        assertTrue(fake.closed)
     }
 }

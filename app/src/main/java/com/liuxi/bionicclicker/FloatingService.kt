@@ -13,6 +13,7 @@ import android.graphics.PixelFormat
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -36,6 +37,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlin.math.max
@@ -57,6 +59,9 @@ class FloatingService : Service() {
         @Volatile
         var active: Boolean = false
             internal set
+
+        /** 测试钩子：注入假的 Root 通道；生产环境为 null 时走真实 su。 */
+        internal var rootChannelProvider: (() -> ClickChannel?)? = null
     }
 
     // ---- 内部测试钩子（仅同模块单元测试使用） ----
@@ -94,6 +99,7 @@ class FloatingService : Service() {
     private var clickCount = 0
     private var targetsVisible = true
     private var logger: ClickLogger? = null
+    private var rootChannel: ClickChannel? = null
     private var screenReceiver: BroadcastReceiver? = null
 
     private var dragStartX = 0f
@@ -525,39 +531,86 @@ class FloatingService : Service() {
         logger = ClickLogger(this, Prefs.getBool(this, "log", false))
         updatePlayIcon()
         updateCount()
-        runJob = scope.launch {
-            val out = DoubleArray(6)
-            var finished = false
-            try {
-                while (isActive && running) {
-                    while (paused && isActive && running) delay(120)
-                    if (!running || !isActive) break
-                    val svc = ClickerAccessibilityService.instance
-                    if (svc == null) {
-                        toast(getString(R.string.toast_service_lost))
+        runJob = scope.launch { runLoop() }
+    }
+
+    private fun closeRootChannel() {
+        runCatching { rootChannel?.close() }
+        rootChannel = null
+    }
+
+    /** 打开 Root 点击通道：测试可注入；生产走常驻 su shell（后台线程握手，避免卡主线程）。 */
+    private suspend fun openRootChannel(): ClickChannel? {
+        rootChannel?.let { return it }
+        rootChannelProvider?.let { provider ->
+            return provider()?.also { rootChannel = it }
+        }
+        return withContext(Dispatchers.IO) {
+            RootShell.open()?.also { rootChannel = it }
+        }
+    }
+
+    private suspend fun CoroutineScope.runLoop() {
+        val useRoot = Prefs.getInt(this@FloatingService, "clickMethod", 0) == 1
+        val root = if (useRoot) openRootChannel() else null
+        if (useRoot && root == null) {
+            toast(getString(R.string.toast_root_unavailable))
+            running = false
+            ClickConfig.stopTask()
+            logger?.close()
+            logger = null
+            updatePlayIcon()
+            return
+        }
+        val out = DoubleArray(6)
+        var finished = false
+        try {
+            while (isActive && running) {
+                while (paused && isActive && running) delay(120)
+                if (!running || !isActive) break
+                val svc = if (useRoot) null else ClickerAccessibilityService.instance
+                if (!useRoot && svc == null) {
+                    toast(getString(R.string.toast_service_lost))
+                    break
+                }
+                when (ClickConfig.nextStep(out)) {
+                    ClickConfig.STATUS_NEED_POINT -> {
+                        toast(getString(R.string.toast_need_point))
                         break
                     }
-                    when (ClickConfig.nextStep(out)) {
-                        ClickConfig.STATUS_NEED_POINT -> {
-                            toast(getString(R.string.toast_need_point))
-                            break
-                        }
-                        ClickConfig.STATUS_FINISHED -> {
-                            finished = true
-                            break
-                        }
+                    ClickConfig.STATUS_FINISHED -> {
+                        finished = true
+                        break
                     }
-                    val x = out[0].toFloat()
-                    val y = out[1].toFloat()
-                    val press = out[2].toLong()
-                    val sleep = out[3].toLong()
-                    val idx = out[4].toInt()
-                    val await = out[5] > 0.5
+                }
+                val x = out[0].toFloat()
+                val y = out[1].toFloat()
+                val press = out[2].toLong()
+                val sleep = out[3].toLong()
+                val idx = out[4].toInt()
+                val await = out[5] > 0.5
+                if (root != null) {
+                    // Root 通道：input 命令同步返回，命令自身耗时包含进程启动，
+                    // 按与无障碍相同的目标周期（等待模式=按压+间隔，非等待模式=间隔）扣除已耗时。
+                    val t0 = SystemClock.elapsedRealtime()
+                    val ok = root.click(x, y, press)
+                    if (!ok) {
+                        toast(getString(R.string.toast_root_lost))
+                        closeRootChannel()
+                        break
+                    }
+                    val elapsed = SystemClock.elapsedRealtime() - t0
+                    logger?.log(idx, x, y, press, sleep)
+                    clickCount = ClickConfig.clickCount()
+                    updateCount()
+                    val target = if (await) press + sleep else sleep
+                    delay(max(0L, target - elapsed))
+                } else {
                     if (await) {
                         try {
                             kotlinx.coroutines.withTimeout(3000) {
                                 suspendCancellableCoroutine { cont ->
-                                    svc.performClick(x, y, press) {
+                                    svc!!.performClick(x, y, press) {
                                         if (cont.isActive) cont.resume(Unit)
                                     }
                                 }
@@ -566,22 +619,22 @@ class FloatingService : Service() {
                             // 手势回调超时（服务异常等）：跳过等待继续节奏，避免任务挂死
                         }
                     } else {
-                        svc.performClick(x, y, press, null)
+                        svc!!.performClick(x, y, press, null)
                     }
                     logger?.log(idx, x, y, press, sleep)
                     clickCount = ClickConfig.clickCount()
                     updateCount()
                     delay(sleep)
                 }
-                if (finished && running) {
-                    toast(getString(R.string.toast_task_done, clickCount))
-                }
-            } finally {
-                running = false
-                logger?.close()
-                logger = null
-                updatePlayIcon()
             }
+            if (finished && running) {
+                toast(getString(R.string.toast_task_done, clickCount))
+            }
+        } finally {
+            running = false
+            logger?.close()
+            logger = null
+            updatePlayIcon()
         }
     }
 
@@ -620,6 +673,7 @@ class FloatingService : Service() {
     private fun stopEverything() {
         startJob?.cancel()
         stopEngine()
+        closeRootChannel()
         teardownOverlays()
         screenReceiver?.let { runCatching { unregisterReceiver(it) } }
         screenReceiver = null
@@ -632,6 +686,7 @@ class FloatingService : Service() {
         active = false
         startJob?.cancel()
         scope.cancel()
+        closeRootChannel()
         teardownOverlays()
         screenReceiver?.let { runCatching { unregisterReceiver(it) } }
         screenReceiver = null

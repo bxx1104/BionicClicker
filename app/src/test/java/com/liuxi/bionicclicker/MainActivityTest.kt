@@ -34,6 +34,9 @@ class MainActivityTest {
         Settings.Secure.putString(app.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, "")
         ClickConfig.savePoints(emptyList())
         Prefs.saveSchemes(app, emptyList())
+        Prefs.setInt(app, "clickMethod", 0)
+        Prefs.setBool(app, "rootChecked", false)
+        Prefs.setBool(app, "rootOk", false)
     }
 
     @Test
@@ -89,5 +92,44 @@ class MainActivityTest {
         )
         a.findViewById<View>(R.id.btnStart).performClick()
         assertEquals(7, ClickConfig.getInt("countdown", 3))
+    }
+
+    @Test
+    fun rootClickMethodSkipsAccessibilityGate() {
+        val c = Robolectric.buildActivity(MainActivity::class.java)
+        val a = c.setup().get()
+        a.findViewById<RadioButton>(R.id.rbRoot).performClick()
+        assertEquals(1, Prefs.getInt(a, "clickMethod", 0))
+        a.findViewById<View>(R.id.btnAddPoint).performClick()
+        ShadowSettings.setCanDrawOverlays(true)
+        while (shadowOf(a).nextStartedActivity != null) { /* 清空 onCreate 时发出的通知权限请求 */ }
+        // 无障碍服务未开启，但选择 Root 方式：直接下发悬浮服务，不跳无障碍设置
+        a.findViewById<View>(R.id.btnStart).performClick()
+        val si = shadowOf(a.application).nextStartedService
+        assertNotNull(si)
+        assertEquals(FloatingService.ACTION_START, si.action)
+        assertNull(shadowOf(a).nextStartedActivity)
+    }
+
+    @Test
+    fun rootMethodStillRequiresOverlayPermission() {
+        val c = Robolectric.buildActivity(MainActivity::class.java)
+        val a = c.setup().get()
+        a.findViewById<RadioButton>(R.id.rbRoot).performClick()
+        a.findViewById<View>(R.id.btnAddPoint).performClick()
+        ShadowSettings.setCanDrawOverlays(false)
+        a.findViewById<View>(R.id.btnStart).performClick()
+        assertNull(shadowOf(a.application).nextStartedService)
+        assertNotNull(shadowOf(a).nextStartedActivity)
+    }
+
+    @Test
+    fun rootMethodPersistsAcrossReopen() {
+        val c1 = Robolectric.buildActivity(MainActivity::class.java).setup()
+        c1.get().findViewById<RadioButton>(R.id.rbRoot).performClick()
+        c1.pause().stop().destroy()
+        val c2 = Robolectric.buildActivity(MainActivity::class.java)
+        val a2 = c2.setup().get()
+        assertEquals(R.id.rbRoot, a2.findViewById<android.widget.RadioGroup>(R.id.rgClickMethod).checkedRadioButtonId)
     }
 }

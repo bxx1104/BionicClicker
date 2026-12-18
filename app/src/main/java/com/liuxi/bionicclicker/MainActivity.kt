@@ -122,6 +122,36 @@ class MainActivity : AppCompatActivity() {
         b.tvOverlayStatus.setText(if (ovl) R.string.perm_ok else R.string.perm_off)
         b.btnAcc.setText(if (acc) R.string.perm_ok else R.string.perm_go_open)
         b.btnOverlay.setText(if (ovl) R.string.perm_ok else R.string.perm_go_open)
+        refreshRootUi()
+    }
+
+    private fun refreshRootUi() {
+        val checked = Prefs.getBool(this, "rootChecked", false)
+        val ok = Prefs.getBool(this, "rootOk", false)
+        b.tvRootStatus.setText(
+            when {
+                !checked -> R.string.root_unknown
+                ok -> R.string.root_ok
+                else -> R.string.root_fail
+            }
+        )
+        b.btnRoot.setText(if (checked && ok) R.string.perm_ok else R.string.root_check)
+        b.btnRoot.isEnabled = true
+    }
+
+    private fun checkRoot() {
+        b.btnRoot.isEnabled = false
+        b.tvRootStatus.setText(R.string.root_checking)
+        Thread {
+            val ok = RootShell.checkRootSync()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                Prefs.setBool(this, "rootChecked", true)
+                Prefs.setBool(this, "rootOk", ok)
+                refreshRootUi()
+                toast(getString(if (ok) R.string.toast_root_ok else R.string.toast_root_failed))
+            }
+        }.start()
     }
 
     // ---------- 配置 UI ----------
@@ -136,6 +166,17 @@ class MainActivity : AppCompatActivity() {
         R.id.rbClicks -> 1
         R.id.rbRounds -> 2
         else -> 0
+    }
+
+    private fun currentClickMethod(): Int =
+        if (b.rgClickMethod.checkedRadioButtonId == R.id.rbRoot) 1 else 0
+
+    private fun updateClickMethodDesc() {
+        val root = currentClickMethod() == 1
+        b.tvClickMethodDesc.setText(
+            if (root) R.string.click_method_root_desc else R.string.click_method_acc_desc
+        )
+        b.tvAccHint.visibility = if (root) View.VISIBLE else View.GONE
     }
 
     private fun updateModeDesc() {
@@ -162,6 +203,11 @@ class MainActivity : AppCompatActivity() {
                 )
             )
         }
+        b.rgClickMethod.setOnCheckedChangeListener { _, _ ->
+            Prefs.setInt(this, "clickMethod", currentClickMethod())
+            updateClickMethodDesc()
+        }
+        b.btnRoot.setOnClickListener { checkRoot() }
         b.rgMode.setOnCheckedChangeListener { _, _ ->
             updateModeDesc()
             ClickConfig.setInt("mode", currentMode())
@@ -219,6 +265,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadConfigToUi() {
+        if (Prefs.getInt(this, "clickMethod", 0) == 1) {
+            b.rgClickMethod.check(R.id.rbRoot)
+        } else {
+            b.rgClickMethod.check(R.id.rbAccMethod)
+        }
+        updateClickMethodDesc()
         when (ClickConfig.getInt("mode", 1)) {
             0 -> b.rgMode.check(R.id.rbNormal)
             2 -> b.rgMode.check(R.id.rbSuper)
@@ -417,7 +469,9 @@ class MainActivity : AppCompatActivity() {
     // ---------- 开始 ----------
 
     private fun startTask() {
-        if (!isAccEnabled()) {
+        val useRoot = currentClickMethod() == 1
+        // Root 方式不依赖无障碍服务；无障碍方式仍要求开启无障碍服务
+        if (!useRoot && !isAccEnabled()) {
             toast(getString(R.string.toast_need_accessibility))
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             return
